@@ -6,7 +6,7 @@ struct PlaylistsView: View {
     @State private var filter = ""
 
     var body: some View {
-        let items = (spotify.playlists ?? []).filter { filter.isEmpty || $0.name.localizedCaseInsensitiveContains(filter) }
+        let items = (spotify.playlistsByPlays ?? []).filter { filter.isEmpty || $0.name.localizedCaseInsensitiveContains(filter) }
         Loadable(loaded: spotify.playlists != nil, isEmpty: spotify.playlists?.isEmpty == true,
                  emptyTitle: "No Playlists", emptySymbol: "music.note.list") {
             ScrollView {

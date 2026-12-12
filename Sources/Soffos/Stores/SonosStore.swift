@@ -677,6 +677,7 @@ final class SonosStore {
                 let added = try await client.enqueueSpotify(start.uri, title: start.title, on: coordinator, preferredRegion: region)
                 region = added.region
                 try await client.playFromQueue(coordinator, position: added.firstPosition)
+                countPlay(of: uri)
                 // The speaker barely answers while it adds the collection.
                 await refreshSelected(includeQueue: true)
             }
@@ -691,6 +692,7 @@ final class SonosStore {
                     ? result.firstPosition + Int.random(in: 0..<max(1, result.count))
                     : result.firstPosition
                 try await client.playFromQueue(coordinator, position: position)
+                countPlay(of: uri)
             }
             log.info("\(shuffled ? "Shuffle" : "Play") \(title) (\(result.count) tracks) on \(selectedGroup?.name ?? "?")")
         } catch let error as SonosError where error.upnpCode == 800 || error.upnpCode == 804 {
@@ -741,6 +743,11 @@ final class SonosStore {
         }
 
         try await client.removeFromQueue(coordinator, position: position)
+    }
+
+    private func countPlay(of uri: String) {
+        guard uri.hasPrefix("spotify:playlist:") else { return }
+        settings.playlistPlays[uri, default: 0] += 1
     }
 
     /// Sets shuffle on or off, keeping the current repeat setting.

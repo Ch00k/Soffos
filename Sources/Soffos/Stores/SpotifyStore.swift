@@ -46,10 +46,28 @@ final class SpotifyStore {
 
     var hasClientID: Bool { !settings.spotifyClientID.trimmingCharacters(in: .whitespaces).isEmpty }
 
-    /// Playlists the user can add tracks to: their own and collaborative ones.
+    /// The user's playlists, the ones played most often from Soffos first.
+    var playlistsByPlays: [SpotifyPlaylist]? {
+        playlists.map { Self.sorted($0, by: settings.playlistPlays) }
+    }
+
+    /// Playlists the user can add tracks to: their own and collaborative
+    /// ones, those they added the most tracks to from Soffos first.
     var editablePlaylists: [SpotifyPlaylist] {
         guard let user else { return [] }
-        return (playlists ?? []).filter { $0.owner.id == user.id || $0.collaborative }
+        let editable = (playlists ?? []).filter { $0.owner.id == user.id || $0.collaborative }
+        return Self.sorted(editable, by: settings.playlistAdditions)
+    }
+
+    /// Highest count first. Playlists with equal counts keep Spotify's order.
+    private static func sorted(_ playlists: [SpotifyPlaylist], by counts: [String: Int]) -> [SpotifyPlaylist] {
+        playlists.enumerated()
+            .sorted { a, b in
+                let countA = counts[a.element.uri] ?? 0
+                let countB = counts[b.element.uri] ?? 0
+                return countA != countB ? countA > countB : a.offset < b.offset
+            }
+            .map(\.element)
     }
 
     func restore() async {
@@ -133,6 +151,7 @@ final class SpotifyStore {
         do {
             try await api.addToPlaylist(playlist.id, uris: [trackURI])
             log.info("Added \(trackURI) to playlist \(playlist.name)")
+            settings.playlistAdditions[playlist.uri, default: 0] += 1
             show("Added “\(trackTitle)” to \(playlist.name)")
         } catch SpotifyAPIError.http(let status, let message) where status == 403 {
             lastError = "Spotify refused to modify “\(playlist.name)” (\(message)). Only playlists you own or collaborate on can be changed."
