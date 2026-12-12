@@ -46,10 +46,28 @@ final class SpotifyStore {
 
     var hasClientID: Bool { !settings.spotifyClientID.trimmingCharacters(in: .whitespaces).isEmpty }
 
-    /// Playlists the user can add tracks to: their own and collaborative ones.
+    /// The user's playlists, the ones played most often from Soffos first.
+    var playlistsByPlays: [SpotifyPlaylist]? {
+        playlists.map { Self.sorted($0, by: settings.playlistPlays) }
+    }
+
+    /// Playlists the user can add tracks to: their own and collaborative
+    /// ones, those they added the most tracks to from Soffos first.
     var editablePlaylists: [SpotifyPlaylist] {
         guard let user else { return [] }
-        return (playlists ?? []).filter { $0.owner.id == user.id || $0.collaborative }
+        let editable = (playlists ?? []).filter { $0.owner.id == user.id || $0.collaborative }
+        return Self.sorted(editable, by: settings.playlistAdditions)
+    }
+
+    /// Highest count first. Playlists with equal counts keep Spotify's order.
+    private static func sorted(_ playlists: [SpotifyPlaylist], by counts: [String: Int]) -> [SpotifyPlaylist] {
+        playlists.enumerated()
+            .sorted { a, b in
+                let countA = counts[a.element.uri] ?? 0
+                let countB = counts[b.element.uri] ?? 0
+                return countA != countB ? countA > countB : a.offset < b.offset
+            }
+            .map(\.element)
     }
 
     func restore() async {
@@ -133,6 +151,7 @@ final class SpotifyStore {
         do {
             try await api.addToPlaylist(playlist.id, uris: [trackURI])
             log.info("Added \(trackURI) to playlist \(playlist.name)")
+            settings.playlistAdditions[playlist.uri, default: 0] += 1
             show("Added “\(trackTitle)” to \(playlist.name)")
         } catch SpotifyAPIError.http(let status, let message) where status == 403 {
             lastError = "Spotify refused to modify “\(playlist.name)” (\(message)). Only playlists you own or collaborate on can be changed."
@@ -186,6 +205,44 @@ final class SpotifyStore {
         guard force || recent == nil else { return }
         await load("recently played") { api in
             self.recent = try await api.recentlyPlayed().map(\.track)
+        }
+    }
+
+    /// The track to start an album or playlist with: its first track, or a
+    /// random one when shuffling. Nil when Spotify doesn't list the
+    /// collection's tracks (playlists the user doesn't own) or the track
+    /// can't be played on Sonos.
+    func startTrack(of uri: String, shuffled: Bool) async -> StartTrack? {
+        let parts = uri.split(separator: ":")
+        guard isSignedIn, parts.count == 3 else { return nil }
+
+        let id = String(parts[2])
+        let api = api
+        let fetch: (_ offset: Int) async throws -> (total: Int, track: SpotifyTrack?)
+        switch parts[1] {
+        case "album":
+            fetch = { offset in
+                let page = try await api.albumTracks(id, offset: offset, limit: 1)
+                return (page.total, page.items.first)
+            }
+        case "playlist":
+            fetch = { offset in
+                let page = try await api.playlistItems(id, offset: offset, limit: 1)
+                return (page.total, page.items.first?.track)
+            }
+        default:
+            return nil
+        }
+
+        do {
+            let first = try await fetch(0)
+            let index = shuffled ? Int.random(in: 0..<max(1, first.total)) : 0
+            let track = index == 0 ? first.track : try await fetch(index).track
+            guard let track, track.isPlayable else { return nil }
+            return StartTrack(uri: track.uri, title: track.name, index: index)
+        } catch {
+            log.info("No start track for \(uri): \(error.localizedDescription)")
+            return nil
         }
     }
 

@@ -8,6 +8,7 @@ struct SoffosApp: App {
     @State private var settings: AppSettings
     @State private var sonos: SonosStore
     @State private var spotify: SpotifyStore
+    @State private var speakerUpdates: SpeakerUpdateStore
     /// Checks for and installs new releases. Dev builds have no update feed,
     /// so they don't get one.
     private let updater = Bundle.main.object(forInfoDictionaryKey: "SUFeedURL") == nil
@@ -18,9 +19,13 @@ struct SoffosApp: App {
         URLCache.shared = URLCache(memoryCapacity: 64 << 20, diskCapacity: 256 << 20)
         let settings = AppSettings()
         let log = AppLog()
+        let spotify = SpotifyStore(settings: settings, log: log)
         _settings = State(initialValue: settings)
-        _sonos = State(initialValue: SonosStore(settings: settings, log: log))
-        _spotify = State(initialValue: SpotifyStore(settings: settings, log: log))
+        _sonos = State(initialValue: SonosStore(settings: settings, log: log) { uri, shuffled in
+            await spotify.startTrack(of: uri, shuffled: shuffled)
+        })
+        _spotify = State(initialValue: spotify)
+        _speakerUpdates = State(initialValue: SpeakerUpdateStore(settings: settings, log: log))
     }
 
     var body: some Scene {
@@ -35,8 +40,13 @@ struct SoffosApp: App {
                     sonos.start()
                     await spotify.restore()
                 }
+                // Once the speakers are found after launch.
+                .task(id: sonos.groups.isEmpty) {
+                    guard !sonos.groups.isEmpty else { return }
+                    speakerUpdates.check(sonos.allPlayers)
+                }
         }
-        .defaultSize(width: 600, height: 720)
+        .defaultSize(width: MainWindow.mainMinimumWidth, height: MainWindow.minimumHeight)
         .commands {
             CommandGroup(after: .appInfo) {
                 if let updater {
@@ -50,6 +60,7 @@ struct SoffosApp: App {
                 .environment(settings)
                 .environment(sonos)
                 .environment(spotify)
+                .environment(speakerUpdates)
         }
     }
 }

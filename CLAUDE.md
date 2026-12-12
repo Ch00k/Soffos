@@ -10,5 +10,6 @@
   docs/releasing.md). The Sparkle private key is also in aymini's login keychain (`generate_keys --account soffos`). The
   certificate deliberately has no copy outside GitHub, which can't read secrets back. Replacing either breaks
   auto-updates: installed copies then need one manual reinstall.
-- Speaker firmware updates: `CheckForUpdate` on ZoneGroupTopology is read-only and safe. Never send
-  `BeginSoftwareUpdate` to real speakers until its arguments are known from what the official Sonos app sends.
+- Speaker firmware updates: `CheckForUpdate` on ZoneGroupTopology is read-only and safe. `BeginSoftwareUpdate` sends
+  only the arguments the official Sonos app sends (`Flags` 2, `ExtraOptions` with the system version and manifest
+  revision); never other values. Details and sources: docs/speaker-updates.md.

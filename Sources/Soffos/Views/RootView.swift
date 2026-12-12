@@ -75,7 +75,7 @@ struct RootView: View {
             NowPlayingBar(leadingInset: window.showSidebar ? MainWindow.panelWidth : 0,
                           trailingInset: window.showQueue ? MainWindow.panelWidth : 0)
         }
-        .frame(minWidth: window.minimumWidth, minHeight: 420)
+        .frame(minWidth: window.minimumWidth, minHeight: MainWindow.minimumHeight)
         .background(WindowAccessor { window.attach($0) })
         .onChange(of: selection) { path = NavigationPath() }
         .overlay(alignment: .top) {

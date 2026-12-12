@@ -132,13 +132,24 @@ public struct TrackMetadata: Hashable, Sendable {
     public var albumArtURL: URL?
     /// Non-nil for radio streams: the "now playing" text.
     public var streamContent: String?
+    /// The URI the speaker plays the item from, e.g.
+    /// `x-sonos-spotify:spotify%3atrack%3aABC?sid=12&flags=8224&sn=1`.
+    public var uri: String?
 
-    public init(title: String, artist: String? = nil, album: String? = nil, albumArtURL: URL? = nil, streamContent: String? = nil) {
+    public init(
+        title: String,
+        artist: String? = nil,
+        album: String? = nil,
+        albumArtURL: URL? = nil,
+        streamContent: String? = nil,
+        uri: String? = nil
+    ) {
         self.title = title
         self.artist = artist
         self.album = album
         self.albumArtURL = albumArtURL
         self.streamContent = streamContent
+        self.uri = uri
     }
 }
 

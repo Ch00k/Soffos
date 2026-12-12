@@ -22,16 +22,7 @@ public struct SonosClient: Sendable {
 
     /// Reads a speaker's product name and picture.
     public func model(of speaker: SonosSpeaker) async throws -> SpeakerModel {
-        var request = URLRequest(url: speaker.baseURL.appendingPathComponent("xml/device_description.xml"))
-        request.timeoutInterval = 6
-
-        let (data, response) = try await soap.session.data(for: request)
-        let status = (response as? HTTPURLResponse)?.statusCode ?? 0
-        guard (200..<300).contains(status) else {
-            throw SonosError.http(action: "device description", status: status)
-        }
-
-        return try Parsing.speakerModel(String(decoding: data, as: UTF8.self), relativeTo: speaker.baseURL)
+        try Parsing.speakerModel(try await deviceDescription(speaker), relativeTo: speaker.baseURL)
     }
 
     // MARK: Transport (coordinator only)
@@ -172,9 +163,12 @@ public struct SonosClient: Sendable {
         try await soap.call(coordinator.baseURL, .avTransport, "RemoveAllTracksFromQueue", ["InstanceID": "0"])
     }
 
-    public func removeFromQueue(_ coordinator: SonosPlayer, position: Int) async throws {
+    /// Removes the track at `position` (1-based). With the queue's
+    /// `updateID` from a `QueuePage`, the speaker refuses the removal if the
+    /// queue changed since; "0" removes whatever is at `position` now.
+    public func removeFromQueue(_ coordinator: SonosPlayer, position: Int, updateID: String = "0") async throws {
         try await soap.call(coordinator.baseURL, .avTransport, "RemoveTrackFromQueue", [
-            "InstanceID": "0", "ObjectID": "Q:0/\(position)", "UpdateID": "0",
+            "InstanceID": "0", "ObjectID": "Q:0/\(position)", "UpdateID": updateID,
         ])
     }
 

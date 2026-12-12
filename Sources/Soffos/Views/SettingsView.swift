@@ -111,10 +111,82 @@ private struct SonosSettings: View {
                         .disabled(sonos.status == .searching)
                 }
             }
+
+            SoftwareUpdateSection()
         }
         .task(id: sonos.allPlayers.flatMap(\.speakers).map(\.id)) {
             await sonos.loadSpeakerModels()
         }
+    }
+}
+
+/// The speakers' software: whether updates are available, and installing them.
+private struct SoftwareUpdateSection: View {
+    @Environment(SonosStore.self) private var sonos
+    @Environment(SpeakerUpdateStore.self) private var updates
+    @State private var confirming = false
+
+    var body: some View {
+        Section {
+            if updates.installing || !updates.updating.isEmpty {
+                HStack(spacing: 8) {
+                    ProgressView().controlSize(.small)
+                    Text("Updating. Keep the speakers plugged in.").foregroundStyle(.secondary)
+                }
+            } else if !updates.checked || updates.checking {
+                HStack(spacing: 8) {
+                    ProgressView().controlSize(.small)
+                    Text(sonos.groups.isEmpty ? "Looking for speakers" : "Checking for updates").foregroundStyle(.secondary)
+                }
+            } else if updates.pending.isEmpty, updates.updating.isEmpty, updates.checkProblem == nil {
+                Text("Speakers are up to date").foregroundStyle(.secondary)
+            }
+            ForEach(updates.updating) { item in
+                LabeledContent(name(item.roomName, item.speaker)) {
+                    Text("Updating to \(item.version)").monospaced()
+                }
+            }
+            ForEach(updates.pending) { item in
+                LabeledContent(name(item.roomName, item.speaker)) {
+                    Text("\(item.update.installedVersion) to \(item.update.version)").monospaced()
+                }
+            }
+            ForEach([updates.checkProblem, updates.installProblem].compactMap { $0 }, id: \.self) { problem in
+                Text(problem).foregroundStyle(.red)
+            }
+        } header: {
+            Text("Software Updates")
+        } footer: {
+            HStack {
+                Spacer()
+                Button("Check for Updates") {
+                    updates.clearInstallProblem()
+                    updates.check(sonos.allPlayers)
+                }
+                    .disabled(updates.checking || updates.installing || sonos.groups.isEmpty)
+                if !updates.checking, !updates.installing, updates.updating.isEmpty, !updates.pending.isEmpty {
+                    Button(updates.pending.count == 1 ? "Update Speaker…" : "Update Speakers…") { confirming = true }
+                }
+            }
+        }
+        .onAppear { updates.clearInstallProblem() }
+        .task(id: sonos.allPlayers.flatMap(\.speakers).map(\.id)) {
+            updates.check(sonos.allPlayers)
+        }
+        .confirmationDialog(title, isPresented: $confirming) {
+            Button("Update") { updates.install(sonos.allPlayers) }
+        } message: {
+            Text("Speakers restart and can't play until the update is done. Keep them plugged in.")
+        }
+    }
+
+    private var title: String {
+        updates.pending.count == 1 ? "Update 1 speaker?" : "Update \(updates.pending.count) speakers?"
+    }
+
+    /// "Living Room", or "Living Room (Left)" for a speaker with a role in the room.
+    private func name(_ roomName: String, _ speaker: SonosSpeaker) -> String {
+        speaker.role.map { "\(roomName) (\($0.label))" } ?? roomName
     }
 }
 

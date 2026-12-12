@@ -17,12 +17,17 @@ local network, with no Sonos cloud account involved.
   window instead of squeezing the cover
 - Compact playback footer: hover the progress line for times (click/drag to seek), hover the track for full details
 - Group volume with -/+ for single steps, per-room volumes for groups, and mute
-- Browse Spotify: search, playlists, saved albums, followed artists, liked songs, recently played
+- Browse Spotify: search, playlists (the ones you play most in Soffos first), saved albums, followed artists, liked
+  songs, recently played
 - **Play** or **Shuffle** any playlist or album. Both replace the room's queue; Shuffle turns on Sonos shuffle and
-  starts on a random track
-- **Add to Playlist**: add the track that's playing to one of your own (or collaborative) Spotify playlists
+  starts on a random track. Albums and your own playlists start playing right away, while the rest is added to the
+  queue. Playlists you follow start once Sonos has added all of their tracks, which can take up to a minute
+- **Add to Playlist**: add the track that's playing to one of your own (or collaborative) Spotify playlists. The
+  playlists you add to most come first
 - System overview in Settings > Sonos: every room's speakers with their model, role (stereo pair left/right, Sub,
   surrounds) and IP address
+- Speaker software updates in Settings > Sonos: Soffos checks each speaker against Sonos's update list and installs
+  the updates it offers
 
 ## Install
 
