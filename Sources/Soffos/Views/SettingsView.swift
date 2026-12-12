@@ -159,15 +159,19 @@ private struct SoftwareUpdateSection: View {
         } footer: {
             HStack {
                 Spacer()
-                Button("Check for Updates") { updates.check(sonos.allPlayers, clearingProblems: true) }
+                Button("Check for Updates") {
+                    updates.clearInstallProblem()
+                    updates.check(sonos.allPlayers)
+                }
                     .disabled(updates.checking || updates.installing || sonos.groups.isEmpty)
                 if !updates.checking, !updates.installing, updates.updating.isEmpty, !updates.pending.isEmpty {
                     Button(updates.pending.count == 1 ? "Update Speaker…" : "Update Speakers…") { confirming = true }
                 }
             }
         }
+        .onAppear { updates.clearInstallProblem() }
         .task(id: sonos.allPlayers.flatMap(\.speakers).map(\.id)) {
-            updates.check(sonos.allPlayers, clearingProblems: true)
+            updates.check(sonos.allPlayers)
         }
         .confirmationDialog(title, isPresented: $confirming) {
             Button("Update") { updates.install(sonos.allPlayers) }

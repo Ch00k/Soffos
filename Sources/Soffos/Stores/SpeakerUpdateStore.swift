@@ -25,9 +25,11 @@ final class SpeakerUpdateStore {
     struct Updating: Identifiable, Equatable {
         let speaker: SonosSpeaker
         let roomName: String
-        let version: String
+        /// The attempt, as recorded in `AppSettings`.
+        let attempt: AppSettings.StartedSpeakerUpdate
 
         var id: String { speaker.id }
+        var version: String { attempt.version }
     }
 
     /// True once a check of the current speakers has finished.
@@ -39,7 +41,8 @@ final class SpeakerUpdateStore {
     private(set) var updating: [Updating] = []
     /// What went wrong in the last check.
     private(set) var checkProblem: String?
-    /// What went wrong with the updates since the user last asked for a check.
+    /// What went wrong with the updates since the user last opened Settings
+    /// or asked for a check.
     private(set) var installProblem: String?
 
     /// How long speakers get to install an update and restart.
@@ -64,10 +67,8 @@ final class SpeakerUpdateStore {
     /// Checks the speakers of `rooms`. A request during a check, or while
     /// updates are being sent, is run after it with the latest rooms. The
     /// check belongs to the store, so closing the view that asked doesn't cut
-    /// it short. `clearingProblems` drops what went wrong with earlier
-    /// updates, for a check the user asked for.
-    func check(_ rooms: [SonosPlayer], clearingProblems: Bool = false) {
-        if clearingProblems { installProblem = nil }
+    /// it short.
+    func check(_ rooms: [SonosPlayer]) {
         requestedRooms = rooms
         knownRooms = rooms
         guard checkTask == nil, !installing else { return }
@@ -79,6 +80,11 @@ final class SpeakerUpdateStore {
             }
             checkTask = nil
         }
+    }
+
+    /// Drops what went wrong with earlier updates, once the user has seen it.
+    func clearInstallProblem() {
+        installProblem = nil
     }
 
     /// Starts the pending updates of the speakers in `rooms`, then follows
@@ -95,23 +101,28 @@ final class SpeakerUpdateStore {
 
     private func checkNow(_ rooms: [SonosPlayer]) async {
         let speakers = rooms.flatMap { room in room.speakers.map { (speaker: $0, roomName: room.roomName) } }
+        // A restarting speaker drops out of the room list, so its update is
+        // followed until it reports its version or runs out of time.
+        let ids = Set(speakers.map(\.speaker.id))
+        let absent = updating.filter { !ids.contains($0.id) && settings.startedSpeakerUpdates[$0.id] == $0.attempt }
         guard !speakers.isEmpty else {
             checked = false
             pending = []
-            updating = []
+            updating = absent
             return
         }
         checking = true
         defer { checking = false }
 
         var found: [Pending] = []
-        var stillUpdating: [Updating] = []
+        var stillUpdating = absent
         var failed: [String] = []
+        var undetermined: [String] = []
         var manifests: [String: UpdateManifest] = [:]
         for (speaker, roomName) in speakers {
             do {
                 if let started = settings.startedSpeakerUpdates[speaker.id] {
-                    let item = Updating(speaker: speaker, roomName: roomName, version: started.version)
+                    let item = Updating(speaker: speaker, roomName: roomName, attempt: started)
                     if await isStillUpdating(item) {
                         stillUpdating.append(item)
                         continue
@@ -120,6 +131,13 @@ final class SpeakerUpdateStore {
 
                 guard let item = try await client.checkForUpdate(speaker) else { continue }
                 let software = try await client.software(of: speaker)
+                // Without its software generation (S1 or S2) a speaker gets
+                // no target, which mustn't read as up to date.
+                guard software.softwareGeneration != nil else {
+                    log.error("\(roomName) (\(speaker.host)) doesn't report its software generation")
+                    undetermined.append(roomName)
+                    continue
+                }
                 let manifest: UpdateManifest
                 if let cached = manifests[item.manifestURL] {
                     manifest = cached
@@ -139,7 +157,10 @@ final class SpeakerUpdateStore {
 
         pending = found
         updating = stillUpdating
-        checkProblem = failed.isEmpty ? nil : "Couldn't check \(Self.list(failed)) for updates."
+        var problems: [String] = []
+        if !failed.isEmpty { problems.append("Couldn't check \(Self.list(failed)) for updates.") }
+        if !undetermined.isEmpty { problems.append("Couldn't tell whether \(Self.list(undetermined)) can be updated.") }
+        checkProblem = problems.isEmpty ? nil : problems.joined(separator: " ")
         checked = true
         log.info("Update check: \(found.count) of \(speakers.count) speakers can be updated, \(stillUpdating.count) updating")
         watchUpdates()
@@ -151,9 +172,10 @@ final class SpeakerUpdateStore {
         var refused: [String] = []
         for item in items {
             let speaker = item.speaker
+            let attempt = AppSettings.StartedSpeakerUpdate(version: item.update.version, startedAt: Date())
             // On disk before the call: a timeout or dropped connection can
             // come after the speaker has accepted it.
-            settings.startedSpeakerUpdates[speaker.id] = .init(version: item.update.version, startedAt: Date())
+            settings.startedSpeakerUpdates[speaker.id] = attempt
             do {
                 try settings.write()
             } catch {
@@ -163,7 +185,7 @@ final class SpeakerUpdateStore {
                 continue
             }
 
-            let updating = Updating(speaker: speaker, roomName: item.roomName, version: item.update.version)
+            let updating = Updating(speaker: speaker, roomName: item.roomName, attempt: attempt)
             do {
                 try await client.beginSoftwareUpdate(speaker, item.update)
                 log.info("Updating \(item.roomName) (\(speaker.host)) from \(item.update.installedVersion) to \(item.update.version)")
@@ -184,11 +206,9 @@ final class SpeakerUpdateStore {
         if !unsaved.isEmpty { report("Couldn't update \(Self.list(unsaved)): Soffos can't save its settings.") }
         if !refused.isEmpty { report("Couldn't start updating \(Self.list(refused)).") }
         installing = false
-        if updating.isEmpty {
-            check(knownRooms)
-        } else {
-            watchUpdates()
-        }
+        // Also runs a check requested while the updates were being sent, and
+        // starts following the updates.
+        check(knownRooms)
     }
 
     /// Polls the updating speakers until each runs its new version or runs
@@ -199,11 +219,11 @@ final class SpeakerUpdateStore {
         watchTask = Task {
             while !updating.isEmpty {
                 try? await Task.sleep(for: .seconds(15))
-                var done: Set<String> = []
+                var done: [Updating] = []
                 for item in updating {
-                    if await !isStillUpdating(item) { done.insert(item.id) }
+                    if await !isStillUpdating(item) { done.append(item) }
                 }
-                updating.removeAll { done.contains($0.id) }
+                updating.removeAll { done.contains($0) }
             }
             watchTask = nil
             check(knownRooms)
@@ -213,13 +233,17 @@ final class SpeakerUpdateStore {
     /// Whether a speaker that was sent an update is still installing it.
     /// Forgets the update once the speaker runs its version or
     /// `installTimeout` has passed. A speaker that doesn't answer is taken to
-    /// be restarting.
+    /// be restarting. An attempt replaced by a newer one is no longer this
+    /// item's to settle.
     private func isStillUpdating(_ item: Updating) async -> Bool {
-        guard let started = settings.startedSpeakerUpdates[item.speaker.id] else { return false }
+        let started = item.attempt
+        guard settings.startedSpeakerUpdates[item.speaker.id] == started else { return false }
 
         let finished = (try? await client.software(of: item.speaker).version) == started.version
         let expired = Date().timeIntervalSince(started.startedAt) > Self.installTimeout
         guard finished || expired else { return true }
+        // Another check may have settled it, and a retry started, meanwhile.
+        guard settings.startedSpeakerUpdates[item.speaker.id] == started else { return false }
 
         settings.startedSpeakerUpdates[item.speaker.id] = nil
         if finished {
