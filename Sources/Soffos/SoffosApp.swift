@@ -8,6 +8,7 @@ struct SoffosApp: App {
     @State private var settings: AppSettings
     @State private var sonos: SonosStore
     @State private var spotify: SpotifyStore
+    @State private var speakerUpdates: SpeakerUpdateStore
     /// Checks for and installs new releases. Dev builds have no update feed,
     /// so they don't get one.
     private let updater = Bundle.main.object(forInfoDictionaryKey: "SUFeedURL") == nil
@@ -24,6 +25,7 @@ struct SoffosApp: App {
             await spotify.startTrack(of: uri, shuffled: shuffled)
         })
         _spotify = State(initialValue: spotify)
+        _speakerUpdates = State(initialValue: SpeakerUpdateStore(log: log))
     }
 
     var body: some Scene {
@@ -37,6 +39,11 @@ struct SoffosApp: App {
                     appDelegate.beforeQuit = { await sonos.unsubscribeAll() }
                     sonos.start()
                     await spotify.restore()
+                }
+                // Once the speakers are found after launch.
+                .task(id: sonos.groups.isEmpty) {
+                    guard !sonos.groups.isEmpty else { return }
+                    await speakerUpdates.check(sonos.allPlayers)
                 }
         }
         .defaultSize(width: MainWindow.mainMinimumWidth, height: MainWindow.minimumHeight)
@@ -53,6 +60,7 @@ struct SoffosApp: App {
                 .environment(settings)
                 .environment(sonos)
                 .environment(spotify)
+                .environment(speakerUpdates)
         }
     }
 }

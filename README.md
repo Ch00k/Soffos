@@ -26,6 +26,8 @@ local network, with no Sonos cloud account involved.
   playlists you add to most come first
 - System overview in Settings > Sonos: every room's speakers with their model, role (stereo pair left/right, Sub,
   surrounds) and IP address
+- Speaker software updates in Settings > Sonos: Soffos checks each speaker against Sonos's update list and installs
+  the updates it offers
 
 ## Install
 
