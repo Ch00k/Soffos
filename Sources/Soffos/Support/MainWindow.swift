@@ -140,8 +140,9 @@ final class MainWindow {
     static let mainMinimumWidth: CGFloat = 640
 
     /// The window's default and smallest content height. It fits the sidebar
-    /// with two rooms and a signed-in Spotify account without scrolling.
-    static let minimumHeight: CGFloat = 420
+    /// with two rooms playing something and a signed-in Spotify account
+    /// without scrolling, its bottom padding included.
+    static let minimumHeight: CGFloat = 434
 
     /// The narrowest the window may be: the main pane plus the open panels.
     /// A panel that's animating doesn't count yet (opening) or any more
