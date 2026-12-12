@@ -163,9 +163,12 @@ public struct SonosClient: Sendable {
         try await soap.call(coordinator.baseURL, .avTransport, "RemoveAllTracksFromQueue", ["InstanceID": "0"])
     }
 
-    public func removeFromQueue(_ coordinator: SonosPlayer, position: Int) async throws {
+    /// Removes the track at `position` (1-based). With the queue's
+    /// `updateID` from a `QueuePage`, the speaker refuses the removal if the
+    /// queue changed since; "0" removes whatever is at `position` now.
+    public func removeFromQueue(_ coordinator: SonosPlayer, position: Int, updateID: String = "0") async throws {
         try await soap.call(coordinator.baseURL, .avTransport, "RemoveTrackFromQueue", [
-            "InstanceID": "0", "ObjectID": "Q:0/\(position)", "UpdateID": "0",
+            "InstanceID": "0", "ObjectID": "Q:0/\(position)", "UpdateID": updateID,
         ])
     }
 

@@ -15,6 +15,16 @@ final class AppSettings {
     var playlistPlays: [String: Int] = [:] { didSet { save() } }
     /// How many tracks were added to each playlist from Soffos, by playlist URI.
     var playlistAdditions: [String: Int] = [:] { didSet { save() } }
+    /// Speaker updates that were started, or may have been, and haven't
+    /// finished, by speaker ID. Kept across launches so a speaker that is
+    /// still updating is never sent the update again.
+    var startedSpeakerUpdates: [String: StartedSpeakerUpdate] = [:] { didSet { save() } }
+
+    struct StartedSpeakerUpdate: Codable, Equatable {
+        /// The version the speaker is updating to.
+        var version: String
+        var startedAt: Date
+    }
 
     @ObservationIgnored private var loading = false
 
@@ -24,6 +34,7 @@ final class AppSettings {
         var lastGroupID: String?
         var playlistPlays: [String: Int]?
         var playlistAdditions: [String: Int]?
+        var startedSpeakerUpdates: [String: StartedSpeakerUpdate]?
     }
 
     private static var fileURL: URL {
@@ -41,6 +52,7 @@ final class AppSettings {
         lastGroupID = stored.lastGroupID
         playlistPlays = stored.playlistPlays ?? [:]
         playlistAdditions = stored.playlistAdditions ?? [:]
+        startedSpeakerUpdates = stored.startedSpeakerUpdates ?? [:]
     }
 
     private func save() {
@@ -50,7 +62,8 @@ final class AppSettings {
             spotifyRegion: spotifyRegion,
             lastGroupID: lastGroupID,
             playlistPlays: playlistPlays,
-            playlistAdditions: playlistAdditions
+            playlistAdditions: playlistAdditions,
+            startedSpeakerUpdates: startedSpeakerUpdates
         )
         let encoder = JSONEncoder()
         encoder.outputFormatting = [.prettyPrinted, .sortedKeys]

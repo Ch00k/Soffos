@@ -128,27 +128,30 @@ private struct SoftwareUpdateSection: View {
 
     var body: some View {
         Section {
-            switch updates.status {
-            case .idle, .checking:
-                HStack(spacing: 8) {
-                    ProgressView().controlSize(.small)
-                    Text("Checking for updates").foregroundStyle(.secondary)
-                }
-            case .installing:
+            if updates.installing {
                 HStack(spacing: 8) {
                     ProgressView().controlSize(.small)
                     Text("Updating. Keep the speakers plugged in.").foregroundStyle(.secondary)
                 }
-            case .checked where updates.pending.isEmpty:
+            } else if !updates.checked || updates.checking {
+                HStack(spacing: 8) {
+                    ProgressView().controlSize(.small)
+                    Text(sonos.groups.isEmpty ? "Looking for speakers" : "Checking for updates").foregroundStyle(.secondary)
+                }
+            } else if updates.pending.isEmpty, updates.updating.isEmpty, updates.checkProblem == nil {
                 Text("Speakers are up to date").foregroundStyle(.secondary)
-            case .checked:
-                ForEach(updates.pending) { item in
-                    LabeledContent(name(of: item)) {
-                        Text("\(item.update.installedVersion) to \(item.update.version)").monospaced()
-                    }
+            }
+            ForEach(updates.updating) { item in
+                LabeledContent(name(item.roomName, item.speaker)) {
+                    Text("Updating to \(item.version)").monospaced()
                 }
             }
-            if let problem = updates.problem {
+            ForEach(updates.pending) { item in
+                LabeledContent(name(item.roomName, item.speaker)) {
+                    Text("\(item.update.installedVersion) to \(item.update.version)").monospaced()
+                }
+            }
+            ForEach([updates.checkProblem, updates.installProblem].compactMap { $0 }, id: \.self) { problem in
                 Text(problem).foregroundStyle(.red)
             }
         } header: {
@@ -156,18 +159,18 @@ private struct SoftwareUpdateSection: View {
         } footer: {
             HStack {
                 Spacer()
-                Button("Check for Updates") { Task { await updates.check(sonos.allPlayers) } }
-                    .disabled(updates.status == .checking || updates.status == .installing)
-                if updates.status == .checked, !updates.pending.isEmpty {
+                Button("Check for Updates") { updates.check(sonos.allPlayers) }
+                    .disabled(updates.checking || updates.installing || sonos.groups.isEmpty)
+                if !updates.checking, !updates.installing, !updates.pending.isEmpty {
                     Button(updates.pending.count == 1 ? "Update Speaker…" : "Update Speakers…") { confirming = true }
                 }
             }
         }
         .task(id: sonos.allPlayers.flatMap(\.speakers).map(\.id)) {
-            await updates.check(sonos.allPlayers)
+            updates.check(sonos.allPlayers)
         }
         .confirmationDialog(title, isPresented: $confirming) {
-            Button("Update") { Task { await updates.install(sonos.allPlayers) } }
+            Button("Update") { updates.install(sonos.allPlayers) }
         } message: {
             Text("Speakers restart and can't play until the update is done. Keep them plugged in.")
         }
@@ -178,8 +181,8 @@ private struct SoftwareUpdateSection: View {
     }
 
     /// "Living Room", or "Living Room (Left)" for a speaker with a role in the room.
-    private func name(of item: SpeakerUpdateStore.Pending) -> String {
-        item.speaker.role.map { "\(item.roomName) (\($0.label))" } ?? item.roomName
+    private func name(_ roomName: String, _ speaker: SonosSpeaker) -> String {
+        speaker.role.map { "\(roomName) (\($0.label))" } ?? roomName
     }
 }
 

@@ -56,14 +56,11 @@ public struct UpdateManifest: Equatable, Sendable {
     /// The last image entry for the speaker's model whose `fromver` range
     /// includes its current version wins, and an entry for its submodel beats
     /// one for every submodel. Other models get the default version if the
-    /// manifest supports them. A manifest for another software generation
-    /// (S1 or S2) than the speaker's targets nothing, so an update never moves
-    /// a speaker between S1 and S2.
+    /// manifest supports them. The manifest targets nothing unless it and
+    /// the speaker name the same software generation (S1 or S2), so an update
+    /// never moves a speaker between S1 and S2.
     public func target(for speaker: SpeakerSoftware) -> (version: String, url: String)? {
-        if let speakerGeneration = speaker.softwareGeneration, let softwareGeneration,
-           speakerGeneration != softwareGeneration {
-            return nil
-        }
+        guard let softwareGeneration, speaker.softwareGeneration == softwareGeneration else { return nil }
 
         var target: (version: String, url: String)?
         let supported = supportedModels.map {
@@ -82,7 +79,8 @@ public struct UpdateManifest: Equatable, Sendable {
                 guard let current, current <= max else { continue }
             }
             if let submodelMin = image.submodelMin {
-                guard (submodelMin...(image.submodelMax ?? submodelMin)).contains(speaker.submodel) else { continue }
+                let submodelMax = image.submodelMax ?? submodelMin
+                guard submodelMin <= speaker.submodel, speaker.submodel <= submodelMax else { continue }
                 submodelMatched = true
             } else if submodelMatched {
                 continue
@@ -90,6 +88,19 @@ public struct UpdateManifest: Equatable, Sendable {
             target = (image.version, image.url)
         }
         return target
+    }
+}
+
+/// The hosts Sonos serves update manifests and firmware from.
+enum SonosUpdateServer {
+    static let hosts: Set<String> = ["update.sonos.com", "update-firmware.sonos.com"]
+
+    /// Whether `url` is an HTTP or HTTPS URL on one of `hosts`.
+    static func isTrusted(_ url: String) -> Bool {
+        guard let components = URLComponents(string: url), let host = components.host?.lowercased(),
+              ["http", "https"].contains(components.scheme?.lowercased() ?? "")
+        else { return false }
+        return hosts.contains(host)
     }
 }
 
@@ -121,10 +132,19 @@ public struct SpeakerUpdate: Equatable, Sendable {
     public let manifestRevision: String
 
     /// The update `manifest` targets for a speaker running `software`. Nil
-    /// when the speaker is up to date, on a newer build (such as a beta), or
-    /// the manifest has nothing for it.
+    /// when the speaker is up to date, on a newer build (such as a beta), the
+    /// manifest has nothing for it, or the update isn't on a Sonos update
+    /// server. A speaker whose description gives no software generation is
+    /// taken to be on the one it reports in `item`.
     public init?(manifest: UpdateManifest, item: UpdateItem, software: SpeakerSoftware) {
-        guard let target = manifest.target(for: software),
+        let speaker = SpeakerSoftware(
+            version: software.version,
+            model: software.model,
+            submodel: software.submodel,
+            softwareGeneration: software.softwareGeneration ?? item.softwareGeneration
+        )
+        guard let target = manifest.target(for: speaker),
+              SonosUpdateServer.isTrusted(target.url),
               let installed = SoftwareVersion(software.version),
               let latest = SoftwareVersion(target.version),
               latest > installed
@@ -154,9 +174,13 @@ extension SonosClient {
     }
 
     /// Downloads and parses an update manifest. Sonos serves the same
-    /// manifests over HTTPS as over the HTTP URLs speakers report.
+    /// manifests over HTTPS as over the HTTP URLs speakers report. Only
+    /// manifests on a Sonos update server are fetched: the URL comes from
+    /// any device on the local network that answers as a speaker.
     public func manifest(at url: String) async throws -> UpdateManifest {
-        guard var components = URLComponents(string: url) else { throw SonosError.invalidResponse("Bad manifest URL \(url)") }
+        guard SonosUpdateServer.isTrusted(url), var components = URLComponents(string: url) else {
+            throw SonosError.invalidResponse("Update manifest isn't on a Sonos update server: \(url)")
+        }
         components.scheme = "https"
         guard let httpsURL = components.url else { throw SonosError.invalidResponse("Bad manifest URL \(url)") }
 
@@ -165,6 +189,9 @@ extension SonosClient {
         let (data, response) = try await soap.session.data(for: request)
         let status = (response as? HTTPURLResponse)?.statusCode ?? 0
         guard (200..<300).contains(status) else { throw SonosError.http(action: "update manifest", status: status) }
+        guard let finalURL = response.url?.absoluteString, SonosUpdateServer.isTrusted(finalURL) else {
+            throw SonosError.invalidResponse("Update manifest redirected off the Sonos update servers")
+        }
 
         return try SoftwareUpdateParsing.manifest(String(decoding: data, as: UTF8.self), url: url)
     }
@@ -204,12 +231,16 @@ enum SoftwareUpdateParsing {
         func attr(_ name: String) -> String? {
             item.attribute(forName: name)?.stringValue.flatMap { $0.isEmpty ? nil : $0 }
         }
-        guard let version = attr("Version"), let manifestURL = attr("ManifestURL") else { return nil }
+        // The revision is sent back in `BeginSoftwareUpdate`, so an item
+        // without one can't be installed the way the Sonos app does it.
+        guard let version = attr("Version"), let manifestURL = attr("ManifestURL"),
+              let manifestRevision = attr("ManifestRevision")
+        else { return nil }
 
         return UpdateItem(
             version: version,
             manifestURL: manifestURL,
-            manifestRevision: attr("ManifestRevision") ?? "",
+            manifestRevision: manifestRevision,
             softwareGeneration: attr("Swgen").flatMap { Int($0) }
         )
     }
@@ -224,7 +255,7 @@ enum SoftwareUpdateParsing {
         }
 
         // `1.20.1.6-2.1`: the second and third numbers are the model and submodel.
-        let numbers = hardware.split(separator: "-")[0].split(separator: ".").compactMap { Int($0) }
+        let numbers = (hardware.split(separator: "-").first ?? "").split(separator: ".").compactMap { Int($0) }
         guard numbers.count >= 3 else { throw SonosError.invalidResponse("Unexpected hardware version \(hardware)") }
 
         return SpeakerSoftware(

@@ -25,7 +25,7 @@ struct SoffosApp: App {
             await spotify.startTrack(of: uri, shuffled: shuffled)
         })
         _spotify = State(initialValue: spotify)
-        _speakerUpdates = State(initialValue: SpeakerUpdateStore(log: log))
+        _speakerUpdates = State(initialValue: SpeakerUpdateStore(settings: settings, log: log))
     }
 
     var body: some Scene {
@@ -43,7 +43,7 @@ struct SoffosApp: App {
                 // Once the speakers are found after launch.
                 .task(id: sonos.groups.isEmpty) {
                     guard !sonos.groups.isEmpty else { return }
-                    await speakerUpdates.check(sonos.allPlayers)
+                    speakerUpdates.check(sonos.allPlayers)
                 }
         }
         .defaultSize(width: MainWindow.mainMinimumWidth, height: MainWindow.minimumHeight)

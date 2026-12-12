@@ -9,8 +9,17 @@ and whenever Settings > Sonos opens. That tab lists the speakers that can be upd
 speaker's update with `BeginSoftwareUpdate` and the arguments the Sonos app sends: the speaker's own target URL from
 the manifest, `Flags` `2`, and `ExtraOptions` `system_version=<manifest system_version>,updateID=<ManifestRevision>`.
 It then polls each speaker's device description until it reports the new version, for up to 30 minutes, and checks
-again. It never sends the call twice to a speaker that is updating. Bridges and Boosts aren't in the room list, so they
-aren't updated.
+again.
+
+- A speaker that was sent the call, including one whose call timed out or lost its connection, is recorded in
+  `settings.json` and shown as updating. It is never sent the call again until it reports the new version or 30
+  minutes have passed, across relaunches too. A speaker that answers with a SOAP fault refused the update and can be
+  tried again.
+- Manifests are fetched, and firmware URLs passed to speakers, only from `update.sonos.com` and
+  `update-firmware.sonos.com`: the manifest URL comes from any device on the local network that answers as a speaker.
+- A speaker is offered an update only when it and the manifest name the same software generation. The speaker's comes
+  from `swGen` in its device description, or else from the `UpdateItem`'s `Swgen`.
+- Bridges and Boosts aren't in the room list, so they aren't updated.
 
 ## Checking
 

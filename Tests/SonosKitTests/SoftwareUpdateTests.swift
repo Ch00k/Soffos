@@ -141,6 +141,82 @@ import Testing
         #expect(manifest.target(for: speaker)?.url == "http://update.sonos.com/firmware/Prod/90.0-77070-v17.2.3-x-RC-6/^90.0-77070")
     }
 
+    /// Offers no update without a ManifestRevision: it is sent back in
+    /// `BeginSoftwareUpdate`, as the Sonos app does.
+    @Test func updateItemWithoutRevision() throws {
+        let xml = """
+        <UpdateItem xmlns="urn:schemas-rinconnetworks-com:update-1-0" Type="Software" Version="98.1-83231" \
+        ManifestURL="\(Self.manifestURL)" Swgen="2"/>
+        """
+
+        #expect(try SoftwareUpdateParsing.updateItem(xml) == nil)
+    }
+
+    /// Rejects a hardware version without model numbers instead of crashing.
+    @Test func malformedHardwareVersion() {
+        for hardware in ["-", "1-2.1", "1.20"] {
+            let xml = """
+            <root xmlns="urn:schemas-upnp-org:device-1-0"><device>\
+            <softwareVersion>86.12-83150</softwareVersion><hardwareVersion>\(hardware)</hardwareVersion>\
+            </device></root>
+            """
+            #expect(throws: SonosError.invalidResponse("Unexpected hardware version \(hardware)")) {
+                try SoftwareUpdateParsing.speakerSoftware(xml)
+            }
+        }
+    }
+
+    /// Skips an image entry whose submodel range is inverted instead of crashing.
+    @Test func invertedSubmodelRange() throws {
+        let xml = """
+        <update_manifest system_version="98.1-83231" default_version="98.1-83231" swgen="2" \
+        base_url="http://update-firmware.sonos.com/firmware/x/^98.1-83231">\
+        <update_list><image model="20" submodel_min="3" submodel_max="1" version="99.1-10000">\
+        http://update-firmware.sonos.com/firmware/y/^99.1-10000</image></update_list></update_manifest>
+        """
+        let manifest = try SoftwareUpdateParsing.manifest(xml, url: Self.manifestURL)
+
+        #expect(manifest.target(for: Self.playOne("86.12-83150"))?.version == "98.1-83231")
+    }
+
+    /// Targets nothing unless the speaker and the manifest name the same
+    /// software generation, and takes the speaker's from the UpdateItem when
+    /// its description has none.
+    @Test func softwareGenerationMustMatch() throws {
+        let manifest = try Self.manifest()
+
+        #expect(manifest.target(for: Self.playOne("86.10-80260", generation: nil)) == nil)
+        #expect(manifest.target(for: Self.playOne("86.10-80260", generation: 3)) == nil)
+
+        let noGeneration = UpdateItem(version: "98.1-83231", manifestURL: Self.manifestURL,
+                                      manifestRevision: "2927e9d9-46f0-469e-8ac0-bebd22dde730", softwareGeneration: nil)
+        #expect(SpeakerUpdate(manifest: manifest, item: noGeneration, software: Self.playOne("86.10-80260", generation: nil)) == nil)
+        #expect(SpeakerUpdate(manifest: manifest, item: Self.item, software: Self.playOne("86.10-80260", generation: nil))?.version == "86.12-83150")
+
+        let unlabelled = try SoftwareUpdateParsing.manifest(
+            #"<update_manifest system_version="98.1-83231" default_version="98.1-83231" base_url="http://update-firmware.sonos.com/firmware/x/^98.1-83231"/>"#,
+            url: Self.manifestURL)
+        #expect(unlabelled.target(for: Self.playOne("86.10-80260")) == nil)
+    }
+
+    /// Offers no update whose firmware isn't on a Sonos update server, and
+    /// accepts only Sonos update servers for manifests.
+    @Test func trustedServers() throws {
+        let xml = """
+        <update_manifest system_version="98.1-83231" default_version="98.1-83231" swgen="2" \
+        base_url="http://192.168.1.50:8000/^98.1-83231"/>
+        """
+        let manifest = try SoftwareUpdateParsing.manifest(xml, url: "http://192.168.1.50:8000/update.upm")
+        let era100 = SpeakerSoftware(version: "97.1-80000", model: 38, submodel: 1, softwareGeneration: 2)
+
+        #expect(manifest.target(for: era100) != nil)
+        #expect(SpeakerUpdate(manifest: manifest, item: Self.item, software: era100) == nil)
+        #expect(SonosUpdateServer.isTrusted(Self.manifestURL))
+        #expect(SonosUpdateServer.isTrusted("https://update-firmware.sonos.com/firmware/x/^98.1-83231"))
+        #expect(!SonosUpdateServer.isTrusted("http://update.sonos.com.example.net/update.upm"))
+        #expect(!SonosUpdateServer.isTrusted("ftp://update.sonos.com/update.upm"))
+    }
+
     /// Orders versions by major, minor and build, numerically.
     @Test func versionOrder() throws {
         let older = try #require(SoftwareVersion("86.9-90000"))
