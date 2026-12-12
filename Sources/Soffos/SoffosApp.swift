@@ -39,7 +39,7 @@ struct SoffosApp: App {
                     await spotify.restore()
                 }
         }
-        .defaultSize(width: 600, height: 720)
+        .defaultSize(width: MainWindow.mainMinimumWidth, height: MainWindow.minimumHeight)
         .commands {
             CommandGroup(after: .appInfo) {
                 if let updater {
