@@ -32,7 +32,7 @@ import Testing
     """
 
     static let item = UpdateItem(version: "98.1-83231", manifestURL: manifestURL,
-                                 manifestRevision: "2927e9d9-46f0-469e-8ac0-bebd22dde730", softwareGeneration: 2)
+                                 manifestRevision: "2927e9d9-46f0-469e-8ac0-bebd22dde730")
 
     static func playOne(_ version: String, generation: Int? = 2) -> SpeakerSoftware {
         SpeakerSoftware(version: version, model: 20, submodel: 1, softwareGeneration: generation)
@@ -179,19 +179,15 @@ import Testing
         #expect(manifest.target(for: Self.playOne("86.12-83150"))?.version == "98.1-83231")
     }
 
-    /// Targets nothing unless the speaker and the manifest name the same
-    /// software generation, and takes the speaker's from the UpdateItem when
-    /// its description has none.
+    /// Targets nothing unless the speaker's own description and the manifest
+    /// name the same software generation: the household offer doesn't say
+    /// which generation a speaker runs.
     @Test func softwareGenerationMustMatch() throws {
         let manifest = try Self.manifest()
 
         #expect(manifest.target(for: Self.playOne("86.10-80260", generation: nil)) == nil)
         #expect(manifest.target(for: Self.playOne("86.10-80260", generation: 3)) == nil)
-
-        let noGeneration = UpdateItem(version: "98.1-83231", manifestURL: Self.manifestURL,
-                                      manifestRevision: "2927e9d9-46f0-469e-8ac0-bebd22dde730", softwareGeneration: nil)
-        #expect(SpeakerUpdate(manifest: manifest, item: noGeneration, software: Self.playOne("86.10-80260", generation: nil)) == nil)
-        #expect(SpeakerUpdate(manifest: manifest, item: Self.item, software: Self.playOne("86.10-80260", generation: nil))?.version == "86.12-83150")
+        #expect(SpeakerUpdate(manifest: manifest, item: Self.item, software: Self.playOne("57.5-87010", generation: nil)) == nil)
 
         let unlabelled = try SoftwareUpdateParsing.manifest(
             #"<update_manifest system_version="98.1-83231" default_version="98.1-83231" base_url="http://update-firmware.sonos.com/firmware/x/^98.1-83231"/>"#,

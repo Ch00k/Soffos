@@ -12,13 +12,16 @@ It then polls each speaker's device description until it reports the new version
 again.
 
 - A speaker that was sent the call, including one whose call timed out or lost its connection, is recorded in
-  `settings.json` and shown as updating. It is never sent the call again until it reports the new version or 30
-  minutes have passed, across relaunches too. A speaker that answers with a SOAP fault refused the update and can be
-  tried again.
+  `settings.json`, written to disk before the call, and shown as updating while Soffos polls it. It is never sent the
+  call again until it reports the new version or 30 minutes have passed, across relaunches too. If the record can't
+  be written, the call isn't sent. A speaker that answers with a SOAP fault refused the update and can be tried
+  again.
 - Manifests are fetched, and firmware URLs passed to speakers, only from `update.sonos.com` and
   `update-firmware.sonos.com`: the manifest URL comes from any device on the local network that answers as a speaker.
-- A speaker is offered an update only when it and the manifest name the same software generation. The speaker's comes
-  from `swGen` in its device description, or else from the `UpdateItem`'s `Swgen`.
+  A manifest request follows a redirect only to HTTPS on one of those hosts.
+- A speaker is offered an update only when its device description's `swGen` and the manifest's `swgen` name the same
+  software generation. The `UpdateItem`'s `Swgen` describes the household's offer, not the speaker's installed
+  software, so it isn't used.
 - Bridges and Boosts aren't in the room list, so they aren't updated.
 
 ## Checking

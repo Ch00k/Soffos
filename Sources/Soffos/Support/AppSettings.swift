@@ -57,6 +57,12 @@ final class AppSettings {
 
     private func save() {
         guard !loading else { return }
+        try? write()
+    }
+
+    /// Writes the settings to disk. `save` ignores failures; call this where
+    /// a setting must be on disk before going on.
+    func write() throws {
         let stored = Stored(
             spotifyClientID: spotifyClientID.trimmingCharacters(in: .whitespacesAndNewlines),
             spotifyRegion: spotifyRegion,
@@ -67,6 +73,6 @@ final class AppSettings {
         )
         let encoder = JSONEncoder()
         encoder.outputFormatting = [.prettyPrinted, .sortedKeys]
-        try? encoder.encode(stored).write(to: Self.fileURL, options: .atomic)
+        try encoder.encode(stored).write(to: Self.fileURL, options: .atomic)
     }
 }

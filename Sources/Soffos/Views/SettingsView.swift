@@ -128,7 +128,7 @@ private struct SoftwareUpdateSection: View {
 
     var body: some View {
         Section {
-            if updates.installing {
+            if updates.installing || !updates.updating.isEmpty {
                 HStack(spacing: 8) {
                     ProgressView().controlSize(.small)
                     Text("Updating. Keep the speakers plugged in.").foregroundStyle(.secondary)
@@ -159,15 +159,15 @@ private struct SoftwareUpdateSection: View {
         } footer: {
             HStack {
                 Spacer()
-                Button("Check for Updates") { updates.check(sonos.allPlayers) }
+                Button("Check for Updates") { updates.check(sonos.allPlayers, clearingProblems: true) }
                     .disabled(updates.checking || updates.installing || sonos.groups.isEmpty)
-                if !updates.checking, !updates.installing, !updates.pending.isEmpty {
+                if !updates.checking, !updates.installing, updates.updating.isEmpty, !updates.pending.isEmpty {
                     Button(updates.pending.count == 1 ? "Update Speaker…" : "Update Speakers…") { confirming = true }
                 }
             }
         }
         .task(id: sonos.allPlayers.flatMap(\.speakers).map(\.id)) {
-            updates.check(sonos.allPlayers)
+            updates.check(sonos.allPlayers, clearingProblems: true)
         }
         .confirmationDialog(title, isPresented: $confirming) {
             Button("Update") { updates.install(sonos.allPlayers) }

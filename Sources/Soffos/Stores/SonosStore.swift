@@ -686,8 +686,11 @@ final class SonosStore {
             remember(result.region)
 
             if let playing {
-                await removeSecondCopy(of: playing, at: result.firstPosition + playing.index, on: coordinator)
-                try await resumeIfStopped(on: coordinator, from: result.firstPosition, count: result.count - 1, shuffled: shuffled)
+                let removed = await removeSecondCopy(of: playing, at: result.firstPosition + playing.index, on: coordinator)
+                // Played in order, the start track is the collection's first,
+                // so a kept copy sits at the collection's first position.
+                let first = result.firstPosition + (shuffled || removed ? 0 : 1)
+                try await resumeIfStopped(on: coordinator, from: first, shuffled: shuffled)
             } else {
                 let position = shuffled
                     ? result.firstPosition + Int.random(in: 0..<max(1, result.count))
@@ -752,32 +755,38 @@ final class SonosStore {
     /// collection. Leaves the queue as it is when the copy isn't at
     /// `position` (the speaker leaves out tracks it can't play, which moves
     /// the ones after them), or when the queue changed between finding the
-    /// copy and removing it.
-    private func removeSecondCopy(of start: StartTrack, at position: Int, on coordinator: SonosPlayer) async {
+    /// copy and removing it. Returns whether it removed the copy.
+    private func removeSecondCopy(of start: StartTrack, at position: Int, on coordinator: SonosPlayer) async -> Bool {
         do {
             let page = try await client.queue(coordinator, start: position - 1, count: 1)
             let found = page.items.first?.metadata.uri.flatMap(SpotifyOnSonos.spotifyTrackURI(fromSonosURI:))
             guard found == start.uri else {
                 log.info("Kept the second copy of \(start.uri): queue position \(position) holds \(found ?? "nothing")")
-                return
+                return false
             }
 
             try await client.removeFromQueue(coordinator, position: position, updateID: page.updateID)
+            return true
         } catch {
             log.info("Kept the second copy of \(start.uri): \(error.localizedDescription)")
+            return false
         }
     }
 
-    /// Plays the collection when the start track ended before the
-    /// collection was queued: the speaker then stopped at the end of a
-    /// one-track queue. Leaves playback alone when it was paused or moved to
-    /// another source.
-    private func resumeIfStopped(on coordinator: SonosPlayer, from first: Int, count: Int, shuffled: Bool) async throws {
+    /// Plays the collection from queue position `first` (or a random later
+    /// one when shuffled) when the start track ended before the collection
+    /// was queued: the speaker then stopped at the end of a one-track queue.
+    /// Leaves playback alone when it was paused or moved to another source,
+    /// or when no track is left at `first` or after it.
+    private func resumeIfStopped(on coordinator: SonosPlayer, from first: Int, shuffled: Bool) async throws {
         guard try await client.transportState(coordinator) == .stopped,
               try await client.currentSourceURI(coordinator).hasPrefix("x-rincon-queue:")
         else { return }
 
-        let position = shuffled ? first + Int.random(in: 0..<max(1, count)) : first
+        let last = try await client.queue(coordinator, start: 0, count: 1).totalMatches
+        guard last >= first else { return }
+
+        let position = shuffled ? Int.random(in: first...last) : first
         log.info("The start track ended before the collection was queued; playing from \(position)")
         try await client.playFromQueue(coordinator, position: position)
     }

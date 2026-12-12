@@ -7,8 +7,6 @@ public struct UpdateItem: Equatable, Sendable {
     public let version: String
     public let manifestURL: String
     public let manifestRevision: String
-    /// 1 for S1, 2 for S2.
-    public let softwareGeneration: Int?
 }
 
 /// What a speaker's device description says about its software.
@@ -102,6 +100,18 @@ enum SonosUpdateServer {
         else { return false }
         return hosts.contains(host)
     }
+
+    /// Follows a redirect only to HTTPS on a Sonos update server. A refused
+    /// redirect ends the request with the redirect's own status.
+    static let redirects = Redirects()
+
+    final class Redirects: NSObject, URLSessionTaskDelegate, Sendable {
+        func urlSession(_ session: URLSession, task: URLSessionTask, willPerformHTTPRedirection response: HTTPURLResponse,
+                        newRequest request: URLRequest) async -> URLRequest? {
+            guard let url = request.url, url.scheme?.lowercased() == "https", isTrusted(url.absoluteString) else { return nil }
+            return request
+        }
+    }
 }
 
 /// A Sonos software version such as `86.12-83150`, ordered by major, minor
@@ -134,16 +144,9 @@ public struct SpeakerUpdate: Equatable, Sendable {
     /// The update `manifest` targets for a speaker running `software`. Nil
     /// when the speaker is up to date, on a newer build (such as a beta), the
     /// manifest has nothing for it, or the update isn't on a Sonos update
-    /// server. A speaker whose description gives no software generation is
-    /// taken to be on the one it reports in `item`.
+    /// server.
     public init?(manifest: UpdateManifest, item: UpdateItem, software: SpeakerSoftware) {
-        let speaker = SpeakerSoftware(
-            version: software.version,
-            model: software.model,
-            submodel: software.submodel,
-            softwareGeneration: software.softwareGeneration ?? item.softwareGeneration
-        )
-        guard let target = manifest.target(for: speaker),
+        guard let target = manifest.target(for: software),
               SonosUpdateServer.isTrusted(target.url),
               let installed = SoftwareVersion(software.version),
               let latest = SoftwareVersion(target.version),
@@ -186,12 +189,9 @@ extension SonosClient {
 
         var request = URLRequest(url: httpsURL)
         request.timeoutInterval = 30
-        let (data, response) = try await soap.session.data(for: request)
+        let (data, response) = try await soap.session.data(for: request, delegate: SonosUpdateServer.redirects)
         let status = (response as? HTTPURLResponse)?.statusCode ?? 0
         guard (200..<300).contains(status) else { throw SonosError.http(action: "update manifest", status: status) }
-        guard let finalURL = response.url?.absoluteString, SonosUpdateServer.isTrusted(finalURL) else {
-            throw SonosError.invalidResponse("Update manifest redirected off the Sonos update servers")
-        }
 
         return try SoftwareUpdateParsing.manifest(String(decoding: data, as: UTF8.self), url: url)
     }
@@ -240,8 +240,7 @@ enum SoftwareUpdateParsing {
         return UpdateItem(
             version: version,
             manifestURL: manifestURL,
-            manifestRevision: manifestRevision,
-            softwareGeneration: attr("Swgen").flatMap { Int($0) }
+            manifestRevision: manifestRevision
         )
     }
 
