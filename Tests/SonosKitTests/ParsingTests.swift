@@ -139,7 +139,7 @@ import Testing
         }
     }
 
-    /// Reads title, artist and album from a DIDL-Lite item and resolves its relative album art against the player's base URL.
+    /// Reads title, artist, album and the item's URI from a DIDL-Lite item and resolves its relative album art against the player's base URL.
     @Test func didlTrackWithRelativeArt() throws {
         let didl = """
         <DIDL-Lite xmlns:dc="http://purl.org/dc/elements/1.1/" xmlns:upnp="urn:schemas-upnp-org:metadata-1-0/upnp/" \
@@ -153,6 +153,7 @@ import Testing
         #expect(item.title == "Teardrop")
         #expect(item.artist == "Massive Attack")
         #expect(item.album == "Mezzanine")
+        #expect(item.uri == "x-sonos-spotify:spotify%3atrack%3a1")
         #expect(item.albumArtURL?.absoluteString == "http://10.0.0.6:1400/getaa?s=1&u=x-sonos-spotify%3aspotify")
     }
 

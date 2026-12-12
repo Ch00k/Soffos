@@ -189,6 +189,44 @@ final class SpotifyStore {
         }
     }
 
+    /// The track to start an album or playlist with: its first track, or a
+    /// random one when shuffling. Nil when Spotify doesn't list the
+    /// collection's tracks (playlists the user doesn't own) or the track
+    /// can't be played on Sonos.
+    func startTrack(of uri: String, shuffled: Bool) async -> StartTrack? {
+        let parts = uri.split(separator: ":")
+        guard isSignedIn, parts.count == 3 else { return nil }
+
+        let id = String(parts[2])
+        let api = api
+        let fetch: (_ offset: Int) async throws -> (total: Int, track: SpotifyTrack?)
+        switch parts[1] {
+        case "album":
+            fetch = { offset in
+                let page = try await api.albumTracks(id, offset: offset, limit: 1)
+                return (page.total, page.items.first)
+            }
+        case "playlist":
+            fetch = { offset in
+                let page = try await api.playlistItems(id, offset: offset, limit: 1)
+                return (page.total, page.items.first?.track)
+            }
+        default:
+            return nil
+        }
+
+        do {
+            let first = try await fetch(0)
+            let index = shuffled ? Int.random(in: 0..<max(1, first.total)) : 0
+            let track = index == 0 ? first.track : try await fetch(index).track
+            guard let track, track.isPlayable else { return nil }
+            return StartTrack(uri: track.uri, title: track.name, index: index)
+        } catch {
+            log.info("No start track for \(uri): \(error.localizedDescription)")
+            return nil
+        }
+    }
+
     private func load(_ what: String, _ body: (SpotifyAPI) async throws -> Void) async {
         guard isSignedIn else { return }
         do {

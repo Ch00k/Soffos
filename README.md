@@ -19,7 +19,8 @@ local network, with no Sonos cloud account involved.
 - Group volume with -/+ for single steps, per-room volumes for groups, and mute
 - Browse Spotify: search, playlists, saved albums, followed artists, liked songs, recently played
 - **Play** or **Shuffle** any playlist or album. Both replace the room's queue; Shuffle turns on Sonos shuffle and
-  starts on a random track
+  starts on a random track. Albums and your own playlists start playing right away, while the rest is added to the
+  queue. Playlists you follow start once Sonos has added all of their tracks, which can take up to a minute
 - **Add to Playlist**: add the track that's playing to one of your own (or collaborative) Spotify playlists
 - System overview in Settings > Sonos: every room's speakers with their model, role (stereo pair left/right, Sub,
   surrounds) and IP address

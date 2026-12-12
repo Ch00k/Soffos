@@ -83,16 +83,16 @@ public struct SpotifyAPI: Sendable {
     }
 
     /// Only works for playlists the user owns or collaborates on.
-    public func playlistItems(_ id: String, offset: Int = 0) async throws -> Paging<PlaylistEntry> {
-        try await get("playlists/\(id)/items", ["limit": "50", "offset": String(offset)])
+    public func playlistItems(_ id: String, offset: Int = 0, limit: Int = 50) async throws -> Paging<PlaylistEntry> {
+        try await get("playlists/\(id)/items", ["limit": String(limit), "offset": String(offset)])
     }
 
     public func album(_ id: String) async throws -> SpotifyAlbum {
         try await get("albums/\(id)")
     }
 
-    public func albumTracks(_ id: String, offset: Int = 0) async throws -> Paging<SpotifyTrack> {
-        try await get("albums/\(id)/tracks", ["limit": "50", "offset": String(offset)])
+    public func albumTracks(_ id: String, offset: Int = 0, limit: Int = 50) async throws -> Paging<SpotifyTrack> {
+        try await get("albums/\(id)/tracks", ["limit": String(limit), "offset": String(offset)])
     }
 
     public func artist(_ id: String) async throws -> SpotifyArtist {

@@ -123,7 +123,8 @@ enum Parsing {
                 artist: fields["creator"] ?? fields["artist"],
                 album: fields["album"],
                 albumArtURL: fields["albumArtURI"].flatMap { artURL($0, relativeTo: base) },
-                streamContent: stream
+                streamContent: stream,
+                uri: fields["res"]
             )
         }
     }

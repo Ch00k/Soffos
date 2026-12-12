@@ -18,9 +18,12 @@ struct SoffosApp: App {
         URLCache.shared = URLCache(memoryCapacity: 64 << 20, diskCapacity: 256 << 20)
         let settings = AppSettings()
         let log = AppLog()
+        let spotify = SpotifyStore(settings: settings, log: log)
         _settings = State(initialValue: settings)
-        _sonos = State(initialValue: SonosStore(settings: settings, log: log))
-        _spotify = State(initialValue: SpotifyStore(settings: settings, log: log))
+        _sonos = State(initialValue: SonosStore(settings: settings, log: log) { uri, shuffled in
+            await spotify.startTrack(of: uri, shuffled: shuffled)
+        })
+        _spotify = State(initialValue: spotify)
     }
 
     var body: some Scene {
